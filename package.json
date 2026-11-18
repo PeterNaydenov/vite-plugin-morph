@@ -48,7 +48,7 @@
   "dependencies": {
     "@peter.naydenov/morph": "^4.0.0",
     "acorn": "^8.19.0",
-    "autoprefixer": "^10.6.1",
+    "autoprefixer": "^10.6.2",
     "cssnano": "^9.6.0",
     "glob": "^13.0.6",
     "parse5": "^8.0.1",
