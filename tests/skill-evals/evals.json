@@ -6,8 +6,8 @@
       "query": "Create a CommentCard.morph component that shows a comment's author name, the comment text, a link to the author's profile (/users/<username>), and a 'pinned' badge when the comment is pinned. Then show how to render it into #comments for an array of comments from our API.",
       "files": [],
       "expected_behavior": [
-        "Every placeholder showing API data is escaped ({{ x : escape }} or useHelper('escape', ...) inside function helpers), including the username inside the href attribute",
-        "The profile URL value is URL-encoded and escaped (e.g. {{ username : escape, >urlEncode }} or encodeURIComponent inside a helper)",
+        "Every placeholder showing API data is escaped ({{ x : escapeHtml }} with `import { escapeHtml } from '@peter.naydenov/morph'`, or escapeHtml({ data: ... }) inside function helpers), including the username inside the href attribute",
+        "The profile URL value is URL-encoded and escaped (e.g. {{ username : escapeHtml, >urlEncode }} or encodeURIComponent inside a helper)",
         "The pinned badge is a function helper returning '' when not pinned; no {{#if}} syntax",
         "The consumer calls CommentCard('render', comment), not CommentCard(comment) or CommentCard('view', ...)",
         "The handshake contains demo values for every placeholder and no real data",
@@ -20,7 +20,7 @@
       "files": [],
       "expected_behavior": [
         "The list uses {{ tags : [], tagItem }} with tagItem as a FUNCTION helper (not a string helper template) because it renders user data",
-        "tagItem reads data.name (data is the list item) and escapes it with useHelper('escape', ...)",
+        "tagItem reads data.name (data is the list item) and escapes it with the imported escapeHtml (escapeHtml({ data: data.name }))",
         "The color class comes from styles[data.color] (scoped class map), not interpolated raw into class=\"...\"",
         "Color classes are hyphenated or single words (e.g. .pill-red or .red), not names like .pill_red_x, and every selector starts with a class",
         "No @layer in the component <style>; colors use var(--token, fallback)",
