@@ -324,6 +324,7 @@ export interface MorphPluginOptions {
  * Script content extraction result
  * @typedef {Object} ScriptContent
  * @property {string} code - JavaScript code
+ * @property {Array<{code: string, locals: string[], helpers: string[]}>} imports - Top-level import statements, the bindings they declare, and the ones usable as helpers
  * @property {Object<string,Function>} functions - Parsed helper functions
  * @property {Object<string,string>} templates - Parsed helper templates
  * @property {SourceLocation} sourceLocation - Source location information
