@@ -469,7 +469,7 @@ export { applyStyles, themesControl } from './runtime.js';
         'themes/',
       ],
       peerDependencies: {
-        '@peter.naydenov/morph': '^3.3.0',
+        '@peter.naydenov/morph': '^4.0.0',
       },
       ...this.libraryConfig.packageJson,
     };
