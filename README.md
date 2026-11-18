@@ -5,9 +5,9 @@
 ![npm version](https://img.shields.io/npm/v/@peter.naydenov/vite-plugin-morph.svg)
 ![npm license](https://img.shields.io/npm/l/@peter.naydenov/vite-plugin-morph.svg)
 ![bundle size](https://img.shields.io/bundlephobia/minzip/@peter.naydenov/vite-plugin-morph.svg)
-![Morph compatibility](https://img.shields.io/badge/@peter.naydenov/morph-v3.5.2-blue)
+![Morph compatibility](https://img.shields.io/badge/@peter.naydenov/morph-v4.0.0-blue)
 
-A Vite plugin for processing `.morph` files with HTML-like syntax, CSS modules, and JavaScript helpers. Built on top of `@peter.naydenov/morph` v3.5.2.
+A Vite plugin for processing `.morph` files with HTML-like syntax, CSS modules, and JavaScript helpers. Built on top of `@peter.naydenov/morph` v4.
 
 ## Features
 
@@ -733,6 +733,68 @@ function validateEmail({data}) {
 </script>
 ```
 
+### Imports in Script
+
+The `<script>` block accepts ES `import` statements. They are moved to the top of the compiled module, and Vite resolves them relative to the `.morph` file like any other import. Helpers can call whatever they import:
+
+```javascript
+<script>
+import { formatDate } from '../utils/dates.js';
+
+function when({ data }) {
+  return formatDate(data);
+}
+</script>
+```
+
+A default or named import that a template placeholder requests becomes a helper when its value is a function or a string, so a shared helper module can be used directly in the template:
+
+```javascript
+// helpers.js
+export const upper = ({ data }) => String(data).toUpperCase();
+export const badge = '<b>{{ text }}</b>';
+```
+
+```html
+<p>{{ name : upper }} {{ tag : badge }}</p>
+
+<script>
+import { upper, badge } from './helpers.js';
+</script>
+```
+
+An imported function helper receives the usual helper argument (`{ data, dependencies, full, useHelper, memory, styles }`), not the raw value. Wrap plain utilities like `formatDate(date)` in a helper, as above. Imports that no placeholder requests are not helpers; they stay plain functions for your helpers to call directly (`useHelper` can't reach them). Namespace imports (`* as utils`) are never helpers.
+
+### Helpers from Outside
+
+A placeholder may use a helper that the `.morph` file doesn't define (the plugin only warns about it). Add the helper to the compiled component with morph's `set` command. It returns a new render function; the original stays unchanged:
+
+```javascript
+import Price from './Price.morph'; // template: <p>{{ price : formatPrice }}</p>
+
+const PriceEur = Price('set', {
+  helpers: { formatPrice: ({ data }) => data.toFixed(2) + ' €' },
+});
+
+PriceEur('render', { price: 5 }); // <p>5.00 €</p>
+```
+
+Import or `set`? See [Helpers from Outside: import vs set](docs/helpers-import-vs-set.md) for when to use each and how `set` combines components without a visible link between them.
+
+This is also how you escape user data. Morph 4 has no built-in `escape` helper; import its optional `escapeHtml` (import only `{ escapeHtml }`, since `morph` is a reserved name):
+
+```html
+<p>{{ comment : escapeHtml }}</p>
+
+<script>
+import { escapeHtml } from '@peter.naydenov/morph';
+
+function title({ data }) {
+  return `<b>${escapeHtml({ data: data.name })}</b>`; // direct call inside a helper
+}
+</script>
+``` Import names must not clash with names the compiled module declares (`morph`, `template`, `styles`, `css`, `componentsCSS`, `handshake`, `buildDependencies`, `renderFunction`). Rename with `as`.
+
 ## Library Mode
 
 Build distributable component libraries that work like Svelte - framework-free at runtime with full CSS control. CSS processing is delegated to host applications for maximum flexibility.
@@ -805,9 +867,9 @@ export default defineConfig({
 
 ### Requirements
 
-- Node.js 20.0.0+
+- Node.js 22.0.0+
 - Vite 8.0.0+ (earlier versions are not supported and will not be tested against)
-- @peter.naydenov/morph v3.5.2
+- @peter.naydenov/morph v4.0.0+
 
 ### Setup Development Environment
 
@@ -1177,9 +1239,9 @@ npm run test:watch         # Watch mode for development
 
 ## Requirements
 
-- Node.js 20.0.0+
+- Node.js 22.0.0+
 - Vite 8.0.0+ (earlier versions are not supported and will not be tested against)
-- @peter.naydenov/morph v3.5.2
+- @peter.naydenov/morph v4.0.0+
 
 ## Links
 
@@ -1187,6 +1249,7 @@ npm run test:watch         # Watch mode for development
 - [Quickstart Guide](./specs/001-morph-plugin/quickstart.md) - Getting started tutorial
 - [API Reference](./specs/001-morph-plugin/spec.md) - Complete API documentation
 - [Transformation Examples](./docs/morph-transformation.md) - Advanced usage examples
+- [Helpers from Outside: import vs set](./docs/helpers-import-vs-set.md) - Two ways to give a component helpers it doesn't define
 - [Examples](./examples/) directory - Complete component examples
 - [Morph Documentation](https://github.com/peter-naydenov/morph) - Morph syntax and features
 - [Morph VS Code Extension](https://marketplace.visualstudio.com/items?itemName=PeterNaydenov.morph-template-syntax-highlighting) - Editor support
