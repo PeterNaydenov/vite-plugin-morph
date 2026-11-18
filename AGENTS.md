@@ -22,7 +22,7 @@ npm test && npm run lint
 
 ## Code Style
 
-TypeScript 5.x (Node.js 20.0.0+): Follow standard conventions
+TypeScript 5.x (Node.js 22.0.0+): Follow standard conventions
 
 ## Recent Changes
 - 001-unified-client-interface: Added JavaScript (ES2022) with JSDoc types, compiled to d.ts + @peter.naydenov/morph v3.5.2, Vite 8.x plugin API, parse5 for HTML AST parsing + @peter.naydenov/morph v3.5.2, Vite 8.x plugin API, parse5 for HTML AST parsing
