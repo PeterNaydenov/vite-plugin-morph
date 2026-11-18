@@ -32,7 +32,7 @@ Only what a `.morph` author needs. For full semantics see the morph skill
 | Form | Meaning |
 | --- | --- |
 | `{{ name }}` | Insert `data.name`, unescaped |
-| `{{ name : escape }}` | Insert `data.name`, HTML-escaped (built-in helper) |
+| `{{ name : escapeHtml }}` | Insert `data.name`, HTML-escaped. Needs `import { escapeHtml } from '@peter.naydenov/morph'` in `<script>` |
 | `{{ name : helper }}` | Insert `helper`'s return value. `data` = the value of `name` |
 | `{{ items : [], item }}` | Render each array element with `item`, then join (`[]` = mix action) |
 | `{{ @all : helper }}` | `data` = the whole data object |
@@ -75,7 +75,7 @@ Every function helper receives one object:
 | `full` | Morph's `full` context (see the morph skill's `references/helpers.md`) |
 | `dependencies` | Third argument of the render call, plus `styles` |
 | `styles` | This file's scoped class map (`styles.card` → `Card_card_x7k2p`) |
-| `useHelper` | `useHelper(name, value?)` calls another helper, or the built-in `escape` |
+| `useHelper` | `useHelper(name, value?)` calls another helper. An omitted `value` means the current `data`; any passed value is used as is, `''` and `undefined` included. The called helper gets no `memory` |
 | `memory` | Values saved with `^name` actions in the same render |
 
 ### Isolation
@@ -86,8 +86,31 @@ The plugin compiles each helper separately and attaches it to the template. So:
   Calling `other()` throws `ReferenceError: other is not defined` at render time.
   Use `useHelper('other', value)`.
 - Functions and constants declared **inside** a helper's body are fine.
-- `<script>` must not contain `import`/`export`. External services come in
-  through `dependencies`: `Card('render', data, { t: translate })`.
+- `<script>` may contain ES `import` statements. They are copied to the top of
+  the compiled module, so every helper can call what they import. Vite resolves
+  them relative to the `.morph` file, like imports in any JS module:
+
+  ```html
+  <p>{{ date : when }}</p>
+
+  <script>
+    import { formatDate } from '../utils/dates.js';
+    function when({ data }) { return formatDate(data); }
+  </script>
+  ```
+
+  A default or named import that a template placeholder requests becomes a
+  helper when its value is a function or a string, so `{{ date : formatDate }}`
+  works without a wrapper. It is then called like any helper, with
+  `{ data, dependencies, full, useHelper, memory, styles }`; a plain utility such
+  as `formatDate(date)` needs a wrapper like `when` above. Imports no
+  placeholder requests stay plain functions for helpers to call directly
+  (`useHelper` can't reach them). Namespace imports (`* as utils`) are never
+  helpers. Import names must not clash with the compiled module's own
+  (`morph`, `template`, `styles`, `css`, `componentsCSS`, `handshake`,
+  `buildDependencies`, `renderFunction`); rename with `as`.
+- `<script>` must not contain `export`. Services that differ per render come
+  in through `dependencies`: `Card('render', data, { t: translate })`.
 
 ## Patterns
 
@@ -95,9 +118,11 @@ The plugin compiles each helper separately and attaches it to the template. So:
 
 ```html
 <!-- Badge.morph -->
-<span>{{ name : escape }}{{ count : badge }}</span>
+<span>{{ name : escapeHtml }}{{ count : badge }}</span>
 
 <script>
+import { escapeHtml } from '@peter.naydenov/morph';
+
 function badge({ data }) {
   return data > 0 ? ` <b class="count">${Number(data)}</b>` : '';
 }
@@ -113,9 +138,12 @@ function badge({ data }) {
 <ul>{{ users : [], userRow }}</ul>
 
 <script>
-function userRow({ data, useHelper }) {
-  const name = useHelper('escape', data.name);
-  return `<li title="${name}">${name} <small>${useHelper('escape', data.role)}</small></li>`;
+import { escapeHtml } from '@peter.naydenov/morph';
+
+// No placeholder requests escapeHtml here, so call the import directly
+function userRow({ data }) {
+  const name = escapeHtml({ data: data.name });
+  return `<li title="${name}">${name} <small>${escapeHtml({ data: data.role })}</small></li>`;
 }
 </script>
 
@@ -129,9 +157,11 @@ so hostile input can't inject a class:
 
 ```html
 <!-- Button.morph -->
-<button class="btn {{ variant : variantClass }}">{{ label : escape }}</button>
+<button class="btn {{ variant : variantClass }}">{{ label : escapeHtml }}</button>
 
 <script>
+import { escapeHtml } from '@peter.naydenov/morph';
+
 function variantClass({ data, styles }) {
   return styles[data] || '';
 }
@@ -152,12 +182,14 @@ function variantClass({ data, styles }) {
 <p>{{ topic : link }}</p>
 
 <script>
+import { escapeHtml } from '@peter.naydenov/morph';
+
 function slug({ data }) {
   return encodeURIComponent(String(data).toLowerCase());
 }
 
 function link({ data, useHelper }) {
-  return `<a href="https://example.com/docs/${useHelper('slug', data)}">${useHelper('escape', data)}</a>`;
+  return `<a href="https://example.com/docs/${useHelper('slug', data)}">${escapeHtml({ data })}</a>`;
 }
 </script>
 
@@ -170,6 +202,24 @@ function link({ data, useHelper }) {
 Card('render', data, { t: (key) => dictionary[key] ?? key });
 // in a helper: function label({ data, dependencies }) { return dependencies.t(data); }
 ```
+
+**Helpers from outside the file**: a placeholder may use a helper the file
+doesn't define (the plugin only warns "Missing helper functions"). Add it to the
+compiled component with morph's `set` command, which returns a **new** render
+function and leaves the original unchanged:
+
+```js
+import Price from './Price.morph';   // template: <p>{{ price : formatPrice }}</p>
+
+const PriceEur = Price('set', {
+  helpers: { formatPrice: ({ data }) => data.toFixed(2) + ' €' },
+});
+PriceEur('render', { price: 5 });    // <p>5.00 €</p>
+Price('render', { price: 5 });       // ( Error: Helper 'formatPrice' is not available )
+```
+
+Unlike `dependencies`, a helper added with `set` can be used in placeholders
+and through `useHelper`.
 
 ## Wrong vs right
 
@@ -199,7 +249,7 @@ function outer({ data }) { return inner({ data }); }
 <!-- ✗ WrongStringHelper.morph — actions inside a string helper never render -->
 <ul>{{ users : [], row }}</ul>
 <script>
-const row = `<li>{{ name : escape }}</li>`;
+const row = `<li>{{ name : escapeHtml }}</li>`;
 </script>
 <script type="application/json">{ "users": [{ "name": "Ada" }] }</script>
 ```
@@ -220,7 +270,8 @@ const itemTpl = `<li>{{ text }}</li>`;
 ```
 
 The fixes, in order: `data.toUpperCase()`; `useHelper('inner', data)`; a
-function helper with `useHelper('escape', data.name)`; `{{ bio : escape }}`;
+function helper with `escapeHtml({ data: data.name })`; `{{ bio : escapeHtml }}`
+with the `escapeHtml` import;
 `{{ items : [], itemTpl }}`.
 
 ## Handshake
@@ -263,8 +314,8 @@ styles and tokens, use plain `.css` files (see `css-system.md`).
 | Symptom | Cause → fix |
 | --- | --- |
 | Output contains literal `{{ name }}` | Key missing, `null` or `undefined` → pass every key (`''` for empty) |
-| Output contains literal `{{ name : escape }}` inside a list item | Action inside a string helper template → use a function helper |
-| `( Error: Helper 'x' is not available )` | Helper not declared in `<script>` |
+| Output contains literal `{{ name : escapeHtml }}` inside a list item | Action inside a string helper template → use a function helper |
+| `( Error: Helper 'x' is not available )` | Helper not declared or imported in `<script>`. `escape` and `raw` no longer exist (morph 4): import `escapeHtml` |
 | `Error: Wrong command "view"…` | First argument must be a command → `'render'` |
 | `TypeError: Cannot read properties of undefined` | Helper reads `data.key`, but `data` is the value itself |
 | `ReferenceError: x is not defined` | Helper calls another function directly → `useHelper('x', value)` |

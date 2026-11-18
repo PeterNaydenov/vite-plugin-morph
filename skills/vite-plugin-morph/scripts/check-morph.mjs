@@ -13,7 +13,6 @@
 /* eslint-disable no-console -- CLI output */
 
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { createRequire } from 'module';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -103,8 +102,8 @@ export async function checkMorph(file, options = {}) {
   const markup = source
     .replace(/<script[\s\S]*?<\/script>/g, '')
     .replace(/<style[\s\S]*?<\/style>/g, '');
-  if (/^\s*(import|export)\s/m.test(script)) {
-    errors.push('<script> contains import/export - helpers must be self-contained declarations');
+  if (/^\s*export\s/m.test(script)) {
+    errors.push('<script> contains export - helpers are plain declarations');
   }
   for (const [, attr] of markup.matchAll(/class="([^"]*)"/g)) {
     for (const [holder, body] of attr.matchAll(/\{\{([^}]*)\}\}/g)) {
@@ -141,8 +140,10 @@ export async function checkMorph(file, options = {}) {
       }
     }
   }
-  if (/\{\{[^}]*:[^}]*\braw\b[^}]*\}\}/.test(source)) {
-    errors.push("'raw' is not available in .morph files (the template has no escape option)");
+  for (const [, name] of source.matchAll(/\{\{[^}]*:[^}]*\b(escape|raw)\b(?!Html)[^}]*\}\}/g)) {
+    errors.push(
+      `'${name}' no longer exists in morph 4 - import { escapeHtml } from '@peter.naydenov/morph' and use it instead`
+    );
   }
 
   // Compile, capturing plugin and compiled-module output. A CSS failure is
@@ -160,20 +161,26 @@ export async function checkMorph(file, options = {}) {
   console.warn = capture;
   console.error = capture;
   let module;
+  let outFile;
   try {
     const result = await processMorphFile(source, path.resolve(file), { test: true });
     if (result.errors) {
       errors.push(`Compile error: ${result.errors[0].message}`);
       return { errors, warnings, html: null };
     }
-    const code = result.code.replace("from '@peter.naydenov/morph'", `from '${morphUrl}'`);
-    const outFile = path.join(
-      fs.mkdtempSync(path.join(os.tmpdir(), 'check-morph-')),
-      'component.mjs'
+    const code = result.code.replaceAll("from '@peter.naydenov/morph'", `from '${morphUrl}'`);
+    // Next to the source, so <script> imports resolve the way Vite resolves them
+    outFile = path.join(
+      path.dirname(path.resolve(file)),
+      `.check-morph-${process.pid}-${Date.now()}.mjs`
     );
     fs.writeFileSync(outFile, code);
     module = await import(pathToFileURL(outFile).href);
+  } catch (error) {
+    errors.push(`Compiled module failed to load: ${error.message}`);
+    return { errors, warnings, html: null };
   } finally {
+    if (outFile) fs.rmSync(outFile, { force: true });
     console.warn = consoleWarn;
     console.error = consoleError;
   }

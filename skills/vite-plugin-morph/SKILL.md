@@ -19,6 +19,7 @@ import Card, { styles, handshake, template, css } from './Card.morph';
 Card('render', data);               // → HTML string
 Card('render', data, dependencies); // dependencies reach helpers as `dependencies`
 Card('render', 'demo');             // renders the handshake (demo data)
+const MyCard = Card('set', { helpers: { fmt } });   // new render function with extra helpers
 ```
 
 The first argument is a morph **command**: `render`, `debug`, `snippets`, `set` or
@@ -47,18 +48,24 @@ mix action) joins the results. Action chains run **right to left**:
 `{{ x : a, b }}` runs `b` first. Morph has no `{{#if}}`/`{{#each}}`; a condition
 is a helper that returns `''`.
 
-**2. Escaping (required).** Morph escapes nothing, and `.morph` files cannot turn
-on morph's `escape` option, so every value is inserted raw unless you escape it:
+**2. Escaping (required).** Morph escapes nothing by itself; every value is
+inserted raw unless you escape it. Escaping comes from morph's optional
+`escapeHtml` helper, imported in `<script>`:
+`import { escapeHtml } from '@peter.naydenov/morph';` (import only
+`{ escapeHtml }`; the name `morph` is taken by the compiled module).
 
-- Placeholder showing data: `{{ name : escape }}`. In a chain, `escape` goes
-  leftmost so it runs last: `href="/go?next={{ next : escape, >urlEncode }}"`.
-- Inside a function helper, escape every interpolated value, attributes included:
-  `` `<li title="${useHelper('escape', data.name)}">…` ``.
+- Placeholder showing data: `{{ name : escapeHtml }}`. The import becomes a
+  helper because a placeholder requests it. Actions run right to left, so
+  `escapeHtml` goes right of a helper that adds markup (`{{ items : li, escapeHtml }}`)
+  and left of one that encodes text (`href="/go?next={{ next : escapeHtml, >urlEncode }}"`).
+- Inside a function helper, escape every interpolated value, attributes included,
+  by calling the import directly: `` `<li title="${escapeHtml({ data: data.name })}">…` ``.
+  `useHelper('escapeHtml', …)` works only when some placeholder also requests it.
 - Never put user data through a string helper template. Placeholders with
-  actions inside one (`<li>{{ name : escape }}</li>`) are not rendered at all.
-  Use a function helper with `useHelper('escape', …)` instead.
-- `{{ x : raw }}` does not work in `.morph` files. It renders a "Helper 'raw' is
-  not available" error.
+  actions inside one (`<li>{{ name : escapeHtml }}</li>`) are not rendered at all.
+  Use a function helper instead.
+- There is no built-in `escape` helper and no `raw` action (removed in morph 4).
+  `{{ x : escape }}` or `{{ x : raw }}` renders a "Helper '…' is not available" error.
 - A placeholder may stay unescaped only if its value can never contain markup:
   numbers, values your own code produces, or helper output that escapes internally.
 
@@ -72,7 +79,16 @@ or at render time when ignored):
 - Each helper is compiled in isolation. A helper cannot call another helper or
   any other function in `<script>` directly (`ReferenceError`). Use
   `useHelper('other', value)`. Functions declared inside a helper's body are fine.
-- No `import`/`export` and no shared module-level variables in `<script>`.
+- ES `import` statements work: `import { format } from './format.js'`. They move
+  to the top of the compiled module and Vite resolves them relative to the
+  `.morph` file, so helpers can call imported functions directly. An import
+  that a template placeholder requests (`{{ date : formatDate }}`) also becomes
+  a helper if it is a function or a string, so it must follow the helper
+  signature: it gets `{ data, … }`, not the raw value. Unrequested imports stay
+  plain functions: call them directly, not through `useHelper`. Don't
+  import as `morph`, `template`, `styles`, `css`, `componentsCSS`, `handshake`,
+  `buildDependencies` or `renderFunction` (the compiled module uses those names).
+- No `export` and no shared module-level variables in `<script>`.
 - **Function helper**: `function f() {}`, `const f = function () {}`, or an arrow
   function with a block body `const f = ({ data }) => { return … }`.
 - **String helper template**: `` const row = `<li>{{ text }}</li>` ``. An arrow
@@ -122,21 +138,23 @@ value. Fix each error and run it again. Do not finish while it reports errors.
 <!-- UserCard.morph -->
 <article class="card {{ size : sizeClass }}">
   <h3 class="name">{{ name : capitalize }}</h3>
-  <p>{{ email : escape }}</p>
+  <p>{{ email : escapeHtml }}</p>
   <ul>{{ tags : [], tag }}</ul>
 </article>
 
 <script>
-function capitalize({ data, useHelper }) {
-  return useHelper('escape', data.charAt(0).toUpperCase() + data.slice(1));
+import { escapeHtml } from '@peter.naydenov/morph';
+
+function capitalize({ data }) {
+  return escapeHtml({ data: data.charAt(0).toUpperCase() + data.slice(1) });
 }
 
 function sizeClass({ data, styles }) {
   return styles[data] || '';
 }
 
-function tag({ data, useHelper }) {
-  return `<li>${useHelper('escape', data)}</li>`;
+function tag({ data }) {
+  return `<li>${escapeHtml({ data })}</li>`;
 }
 </script>
 
@@ -200,7 +218,7 @@ doesn't do this for you.
 
 ## Anti-patterns
 
-- Rendering user data without `escape`. This is the most damaging mistake: a
+- Rendering user data without `escapeHtml`. This is the most damaging mistake: a
   stored-XSS hole in every page that shows the component.
 - Calling `Component('view', …)` or `Component(data)`. The first argument is
   always a command, usually `'render'`.
@@ -208,7 +226,7 @@ doesn't do this for you.
   already the name.
 - Calling one helper from another directly. Use `useHelper`.
 - Treating `.morph` like a Vue/Svelte SFC: no reactive state, no props
-  declaration, no lifecycle, no imports. It is a template plus pure helpers.
+  declaration, no lifecycle. It is a template plus pure helpers.
 - Putting a placeholder inside `class="…"`, or pasting a hashed class name into
   the template. Use a helper that returns `styles[name]`.
 - Real data or secrets in the handshake.
