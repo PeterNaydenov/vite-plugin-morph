@@ -130,6 +130,19 @@ function wrapCssLayerForInjection(css, layerName) {
   }
 }
 
+// Top-level names the generated module declares itself; an import binding
+// with one of these names would be a duplicate declaration
+const RESERVED_MODULE_NAMES = new Set([
+  'morph',
+  'template',
+  'styles',
+  'buildDependencies',
+  'renderFunction',
+  'css',
+  'componentsCSS',
+  'handshake',
+]);
+
 function generateHelpersCode(helperFunctions, stylesMap) {
   const parts = [];
   if (!helperFunctions || Object.keys(helperFunctions).length === 0) {
@@ -171,6 +184,26 @@ function generateHelpersCode(helperFunctions, stylesMap) {
 }
 
 /**
+ * Register imported bindings as helpers. Whether an import is a function or a
+ * string template is only known at runtime, so the check happens there.
+ * @param {string[]} names - Imported names requested by a placeholder
+ * @returns {string[]} Code lines
+ */
+function generateImportedHelpersCode(names) {
+  if (names.length === 0) {
+    return [];
+  }
+  return [
+    '// Imported helpers',
+    ...names.map(
+      (name) =>
+        // A render function from another component goes in as is - morph calls it as a component
+        `if (typeof ${name} === 'function') template.helpers.${name} = ${name}.__isMorphTemplate ? ${name} : (props = {}, ...args) => ${name}({ ...props, styles }, ...args); else if (typeof ${name} === 'string') template.helpers.${name} = ${name};`
+    ),
+  ];
+}
+
+/**
  * Process a morph file and return compiled result
  * @param {string} content - Raw morph file content
  * @param {string} filePath - File path
@@ -187,7 +220,7 @@ export async function processMorphFile(content, filePath, options = {}) {
     // Check cache first (filePath is included since componentName/source/layer
     // are derived from it — two different files with identical content and
     // options must not collide on the same cache entry)
-    const cacheKey = JSON.stringify({ content, filePath, options, version: 4 });
+    const cacheKey = JSON.stringify({ content, filePath, options, version: 5 });
     const cached = getCachedResult(cacheKey);
 
     if (cached) {
@@ -211,6 +244,15 @@ export async function processMorphFile(content, filePath, options = {}) {
 
     // Process script content to extract functions and templates
     const script = scriptRaw ? processScriptContent(scriptRaw) : null;
+    const scriptImports = script?.imports || [];
+    const clashes = scriptImports
+      .flatMap((entry) => entry.locals)
+      .filter((name) => RESERVED_MODULE_NAMES.has(name));
+    if (clashes.length > 0) {
+      throw new Error(
+        `Import name(s) reserved by the compiled module: ${clashes.join(', ')}. Rename with 'as'.`
+      );
+    }
 
     // Extract template content (everything that's not script or style)
     const template = extractTemplateContent(document, content, rawPlaceholders);
@@ -344,14 +386,22 @@ export async function processMorphFile(content, filePath, options = {}) {
       Object.assign(helpers, script.templates);
     }
 
+    // Helpers requested by a template placeholder
+    const requiredHelpers = new Set(extractRequiredHelpers(template.html));
+
+    // An import becomes a helper only when a placeholder requests it;
+    // otherwise it is a plain module-scope binding for the helpers to call
+    const importedHelpers = scriptImports
+      .flatMap((entry) => entry.helpers)
+      .filter((name) => requiredHelpers.has(name));
+
     // Validate that all helpers referenced in template are available
     // Only validate if we successfully parsed helpers (helpers object has content)
-    const hasParsedHelpers = Object.keys(helpers).length > 0;
+    const hasParsedHelpers =
+      Object.keys(helpers).length > 0 || scriptImports.length > 0;
     if (hasParsedHelpers) {
-      const requiredHelpers = extractRequiredHelpers(template.html);
-      // 'escape' is built into morph; 'raw' is an engine flag, not a helper
-      const missingHelpers = requiredHelpers.filter(
-        (name) => !(name in helpers) && name !== 'escape' && name !== 'raw'
+      const missingHelpers = [...requiredHelpers].filter(
+        (name) => !(name in helpers) && !importedHelpers.includes(name)
       );
 
       if (missingHelpers.length > 0) {
@@ -383,7 +433,9 @@ export async function processMorphFile(content, filePath, options = {}) {
       usesCssVariables,
       filePath,
       rootDir,
-      componentsCSS
+      componentsCSS,
+      scriptImports,
+      importedHelpers
     );
 
     const processingTime = Date.now() - startTime;
@@ -476,6 +528,8 @@ function isValidFunctionCode(funcCode) {
  * @param {string} filePath - File path for relative imports
  * @param {string} rootDir - Root directory
  * @param {Object} componentsCSS - Components CSS mapping for export
+ * @param {Array<{code: string}>} scriptImports - Import statements from the <script> block
+ * @param {string[]} importedHelpers - Imported names to register as helpers
  * @returns {string} Generated ES module code
  */
 function generateESModule(
@@ -489,7 +543,9 @@ function generateESModule(
   usesCssVariables,
   filePath,
   rootDir,
-  componentsCSS = {}
+  componentsCSS = {},
+  scriptImports = [],
+  importedHelpers = []
 ) {
   const parts = [];
 
@@ -512,6 +568,11 @@ function generateESModule(
   } else {
     // Regular morph files: include morph utilities
     parts.push(`import morph from '@peter.naydenov/morph';`);
+
+    // Imports from <script>: Vite resolves them relative to the .morph file
+    for (const entry of scriptImports) {
+      parts.push(entry.code);
+    }
 
     // Import CSS variables file if CSS variables are used (creates HMR dependency)
     if (usesCssVariables && options.cssVarsFile) {
@@ -547,6 +608,9 @@ function generateESModule(
 
     // Add helpers if present
     parts.push(...generateHelpersCode(helperFunctions, stylesMap));
+    parts.push(
+      ...generateImportedHelpersCode(importedHelpers)
+    );
 
     // Build render function
     parts.push('');
