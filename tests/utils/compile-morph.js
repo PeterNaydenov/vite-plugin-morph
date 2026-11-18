@@ -23,7 +23,8 @@ let counter = 0;
  * @param {string} source - .morph file content
  * @param {string} [name='Component'] - Component name (becomes the file name)
  * @param {Object} [options={}] - processMorphFile options
- * @returns {Promise<{ module: Object, code: string, result: Object }>}
+ * @returns {Promise<{ module: Object, code: string, result: Object, url: string }>}
+ *   `url` is the compiled module's file URL, for importing it from another component
  */
 export async function compileMorph(source, name = 'Component', options = {}) {
   const result = await processMorphFile(source, `/virtual/${name}.morph`, {
@@ -34,12 +35,14 @@ export async function compileMorph(source, name = 'Component', options = {}) {
     throw new Error(result.errors[0].message);
   }
 
-  const code = result.code.replace(
+  // Every morph import: the compiled module's own and any from <script>
+  const code = result.code.replaceAll(
     "from '@peter.naydenov/morph'",
     `from '${morphUrl}'`
   );
   const file = path.join(outDir, `${name}-${counter++}.mjs`);
   fs.writeFileSync(file, code);
 
-  return { module: await import(pathToFileURL(file).href), code: result.code, result };
+  const url = pathToFileURL(file).href;
+  return { module: await import(url), code: result.code, result, url };
 }
