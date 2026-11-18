@@ -6,28 +6,18 @@
  */
 
 import { parse } from 'acorn';
-import { simple as walk } from 'acorn-walk';
 import { debug, warn } from '../utils/logger.js';
 
 /**
- * Parse helper functions from script content using AST
- * @param {string} scriptContent - JavaScript code
+ * Parse helper functions from the script AST
+ * @param {import('acorn').Program} ast - Parsed script
+ * @param {string} scriptContent - JavaScript code the AST was parsed from
  * @returns {Object<string,Function>} Parsed helper functions
  */
-function parseHelperFunctions(scriptContent) {
+function parseHelperFunctions(ast, scriptContent) {
   const functions = {};
 
-  if (!scriptContent) {
-    return functions;
-  }
-
   try {
-    const ast = parse(scriptContent, {
-      ecmaVersion: 2022,
-      sourceType: 'module',
-      allowImportExportEverywhere: false,
-    });
-
     // Only process top-level declarations
     for (const node of ast.body) {
       if (node.type === 'FunctionDeclaration' && node.id && node.id.name) {
@@ -96,24 +86,15 @@ function parseHelperFunctions(scriptContent) {
 }
 
 /**
- * Parse helper templates from script content using AST
- * @param {string} scriptContent - JavaScript code
+ * Parse helper templates from the script AST
+ * @param {import('acorn').Program} ast - Parsed script
+ * @param {string} scriptContent - JavaScript code the AST was parsed from
  * @returns {Object<string,string>} Parsed helper templates
  */
-function parseHelperTemplates(scriptContent) {
+function parseHelperTemplates(ast, scriptContent) {
   const templates = {};
 
-  if (!scriptContent) {
-    return templates;
-  }
-
   try {
-    const ast = parse(scriptContent, {
-      ecmaVersion: 2022,
-      sourceType: 'module',
-      allowImportExportEverywhere: false,
-    });
-
     // Only process top-level declarations
     for (const node of ast.body) {
       if (node.type === 'VariableDeclaration') {
@@ -184,6 +165,26 @@ function parseHelperTemplates(scriptContent) {
 }
 
 /**
+ * Collect top-level import declarations from the script AST
+ * @param {import('acorn').Program} ast - Parsed script
+ * @param {string} scriptContent - JavaScript code the AST was parsed from
+ * @returns {Array<{code: string, locals: string[], helpers: string[]}>} Import statements,
+ *   the bindings they declare, and the default/named bindings usable as helpers
+ */
+function parseImports(ast, scriptContent) {
+  return ast.body
+    .filter((node) => node.type === 'ImportDeclaration')
+    .map((node) => ({
+      code: scriptContent.slice(node.start, node.end).trim(),
+      locals: node.specifiers.map((specifier) => specifier.local.name),
+      // A namespace object (`* as x`) is not a helper
+      helpers: node.specifiers
+        .filter((specifier) => specifier.type !== 'ImportNamespaceSpecifier')
+        .map((specifier) => specifier.local.name),
+    }));
+}
+
+/**
  * Check if template content is well-formed
  * @param {string} templateContent - Template content to validate
  * @returns {boolean} True if template is well-formed
@@ -227,21 +228,44 @@ export function processScriptContent(scriptContent) {
   if (!scriptContent) {
     return {
       code: '',
+      imports: [],
       functions: {},
       templates: {},
     };
   }
 
+  let ast;
+  try {
+    ast = parse(scriptContent, {
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      allowImportExportEverywhere: false,
+    });
+  } catch (error) {
+    warn(`Error parsing script content: ${error.message}`);
+    return {
+      code: scriptContent,
+      imports: [],
+      functions: {},
+      templates: {},
+    };
+  }
+
+  // Import statements are hoisted into the generated module as-is
+  const imports = parseImports(ast, scriptContent);
+  debug(`Parsed imports: ${imports.length}`);
+
   // Parse helper functions
-  const functions = parseHelperFunctions(scriptContent);
+  const functions = parseHelperFunctions(ast, scriptContent);
   debug(`Parsed functions: ${Object.keys(functions).join(', ') || '(none)'}`);
 
   // Parse helper templates
-  const templates = parseHelperTemplates(scriptContent);
+  const templates = parseHelperTemplates(ast, scriptContent);
   debug(`Parsed templates: ${Object.keys(templates).join(', ') || '(none)'}`);
 
   return {
     code: scriptContent,
+    imports,
     functions,
     templates,
   };
