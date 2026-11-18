@@ -12,7 +12,6 @@ export default defineConfig({
       external: [
         '@peter.naydenov/morph',
         'acorn',
-        'acorn-walk',
         'parse5',
         'vite',
         'crypto',
