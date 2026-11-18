@@ -49,7 +49,7 @@
     "@peter.naydenov/morph": "^4.0.0",
     "acorn": "^8.19.0",
     "autoprefixer": "^10.6.2",
-    "cssnano": "^9.6.0",
+    "cssnano": "^9.9.0",
     "glob": "^13.0.6",
     "parse5": "^8.0.1",
     "postcss": "^8.5.28",
