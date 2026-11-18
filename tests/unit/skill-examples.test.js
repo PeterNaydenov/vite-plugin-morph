@@ -126,10 +126,13 @@ function b({ data }) { return 'b(' + data + ')'; }
     expect(module.default('render', { x: 'x' })).toBe('<p>a(b(x))</p>');
   });
 
-  it('escape last in a chain encodes then escapes', async () => {
+  it('escapeHtml last in a chain encodes then escapes', async () => {
     const { module } = await compileMorph(
-      `<a href="/go?next={{ next : escape, >urlEncode }}">go</a>
-<script>function urlEncode({ data }) { return encodeURIComponent(data); }</script>`,
+      `<a href="/go?next={{ next : escapeHtml, >urlEncode }}">go</a>
+<script>
+  import { escapeHtml } from '@peter.naydenov/morph';
+  function urlEncode({ data }) { return encodeURIComponent(data); }
+</script>`,
       'EscapeChain'
     );
 
@@ -142,12 +145,24 @@ function b({ data }) { return 'b(' + data + ')'; }
     expect(module.default('render', { items: ['a', 'b'] })).not.toContain('<li>');
   });
 
-  it('raw is not available in .morph files', async () => {
-    const { module } = await compileMorph('<p>{{ html : raw }}</p>', 'Raw');
+  it('escape and raw no longer exist (morph 4)', async () => {
+    const { module } = await compileMorph('<p>{{ html : raw }}{{ html : escape }}</p>', 'Raw');
 
-    expect(module.default('render', { html: '<i>x</i>' })).toContain(
-      "Helper 'raw' is not available"
+    const html = module.default('render', { html: '<i>x</i>' });
+    expect(html).toContain("Helper 'raw' is not available");
+    expect(html).toContain("Helper 'escape' is not available");
+  });
+
+  it('escapeHtml is a helper only when imported', async () => {
+    const { module } = await compileMorph(
+      `<p>{{ html : escapeHtml }}</p>
+<script>
+  import { escapeHtml } from '@peter.naydenov/morph';
+</script>`,
+      'EscapeImport'
     );
+
+    expect(module.default('render', { html: '<i>x</i>' })).toBe('<p>&lt;i&gt;x&lt;/i&gt;</p>');
   });
 
   it('a template-literal arrow is a string helper and drops ${}', async () => {
