@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
+## [0.7.1] (2026-11-22)
+- [x] Fix: Editing `.morph` files without CSS crashed hot reload with `filteredModules.filter is not a function`. The `handleHotUpdate` hook now returns the module array expected by Vite instead of `{ modules, updates }`;
+- [x] Tests: Corrected the HMR return-value expectations and added regression coverage for importer modules and duplicate prevention;
+
+
+
 ## [0.7.0] (2026-11-18)
 - [x] Breaking: Requires Node.js `>=22.0.0` (postcss-nested 9 dropped Node 20, which reached end of life in April 2026);
 - [x] Breaking: Requires `@peter.naydenov/morph` v4. The built-in `escape` helper and the `raw` action no longer exist; import `escapeHtml` from `@peter.naydenov/morph` in `<script>` and use `{{ x : escapeHtml }}`;
