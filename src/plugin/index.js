@@ -520,19 +520,10 @@ export function createMorphPlugin(options = {}) {
             pluginOptions
           );
 
-          // Create HMR updates
-          const updates = [];
           const componentName = context.file
             .split(/[/\\]/)
             .pop()
             .replace('.morph', '');
-
-          // Update the main module
-          updates.push({
-            type: 'js-update',
-            path: context.file,
-            timestamp: context.timestamp,
-          });
 
           // Send CSS update event if CSS changed
           if (result.cssExports || result.componentsCSS) {
@@ -549,12 +540,6 @@ export function createMorphPlugin(options = {}) {
                 },
               });
             }
-
-            updates.push({
-              type: 'css-update',
-              path: `${context.file}.css`,
-              timestamp: context.timestamp,
-            });
           }
 
           // Find all modules that import this morph file
@@ -580,21 +565,8 @@ export function createMorphPlugin(options = {}) {
             }
           }
 
-          // Add importer updates to trigger re-render
-          const importerUpdates = hmrModules
-            .filter((m) => m.id !== context.file)
-            .map((m) => ({
-              type: 'js-update',
-              path: m.file || m.id || context.file,
-              timestamp: context.timestamp,
-            }));
-
-          updates.push(...importerUpdates);
-
-          return {
-            modules: hmrModules,
-            updates,
-          };
+          // Vite builds the HMR update messages from the returned module array.
+          return hmrModules;
         }
 
         if (context.file.endsWith('.css') && resolvedOptions.globalCSS) {
