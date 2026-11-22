@@ -54,20 +54,28 @@ describe('Development Experience Integration', () => {
 
       const result = await plugin.handleHotUpdate(mockContext);
 
-      // Should return object with modules and updates
-      expect(result).toBeDefined();
-      expect(result.modules).toBeDefined();
-      expect(Array.isArray(result.modules)).toBe(true);
-      expect(result.updates).toBeDefined();
-      expect(Array.isArray(result.updates)).toBe(true);
-      // The morph file itself should be in modules
-      expect(result.modules.find((m) => m.id === 'test.morph')).toBeDefined();
-      // Should have js-update for the morph file
-      expect(
-        result.updates.find(
-          (u) => u.type === 'js-update' && u.path === 'test.morph'
-        )
-      ).toBeDefined();
+      // Vite calls array methods directly on the hook's return value.
+      expect(Array.isArray(result)).toBe(true);
+      expect(result.filter((m) => m.id === 'test.morph')).toEqual(
+        mockContext.modules
+      );
+    });
+
+    it('should return importer module nodes without duplicating affected modules', async () => {
+      const mockContext = createMockMorphContext({ hasCss: false });
+      const importer = { id: '/src/main.js', file: '/src/main.js' };
+      mockContext.server = {
+        moduleGraph: {
+          getModuleById: vi.fn().mockReturnValue({
+            importers: new Set([mockContext.modules[0], importer]),
+          }),
+        },
+      };
+
+      const result = await plugin.handleHotUpdate(mockContext);
+
+      expect(result).toEqual([...mockContext.modules, importer]);
+      expect(result[1]).toBe(importer);
     });
 
     it('should handle HMR errors gracefully', async () => {
